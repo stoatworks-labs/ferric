@@ -395,7 +395,7 @@ fi
 # ---------------------------------------------------------------------------
 head_ "The harness"
 # ---------------------------------------------------------------------------
-for check in tbe weighting wf identity roundtrip denoise nr scan drive clock presets echo cpu; do
+for check in tbe weighting wf identity roundtrip denoise nr scan drive clock repeat presets echo cpu transparent; do
     if "$BUILD/frtest" --"$check" >"/tmp/ferric-$check.log" 2>&1; then
         ok "$check"
     else
@@ -552,6 +552,29 @@ elif demo/tools/crosscheck/crosscheck.sh >/tmp/ferric-demo-port.log 2>&1; then
 else
     bad "the demo's port of the CPU half has drifted from the C++ -- see /tmp/ferric-demo-port.log"
     grep -E '^FAIL' /tmp/ferric-demo-port.log | head -6 | sed 's/^/        /'
+fi
+
+# ---------------------------------------------------------------------------
+# Resolume's own preset menu.
+#
+# presets/arena.json is generated from source/Presets.h by
+# tools/arena_presets_table.py, and the XML CMake compiles in is built from presets/arena.json by
+# stoatworks-backend/resolume-presets. Both must be current. The kit lives outside
+# this repo, so a machine without the backend checkout skips that half.
+# ---------------------------------------------------------------------------
+head_ "Arena presets: Resolume's own menu matches the Preset control"
+if python3 tools/arena_presets_table.py --check >/dev/null; then
+    ok "presets/arena.json agrees with source/Presets.h"
+else
+    bad "presets/arena.json is stale against source/Presets.h: run tools/arena_presets_table.py"
+fi
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [ ! -f "$KIT" ]; then
+    skip "presets/arena/**.xml against presets/arena.json -- no kit at $KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+    ok "presets/arena/**.xml agrees with presets/arena.json"
+else
+    bad "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 # ---------------------------------------------------------------------------

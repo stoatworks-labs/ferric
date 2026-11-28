@@ -333,15 +333,20 @@ vec4 ferricFetch( vec2 pic )
 /// the same reason everything else here is horizontal -- a worn head loses high
 /// frequencies, and a picture's high frequencies along the tape are its
 /// vertical edges.
-vec3 ferricWear( vec2 pic, float radius )
+///
+/// All four channels. The picture is premultiplied, so blurring the colour
+/// without the alpha smears colour out past the matte -- a halo of added light
+/// beside every edge of a keyed clip, and a dark fringe inside it. The weights
+/// sum to exactly 1.0 in float, so an opaque clip's alpha stays exactly 1.0.
+vec4 ferricWear( vec2 pic, float radius )
 {
 	if( radius <= 0.0 )
-		return ferricFetch( pic ).rgb;
+		return ferricFetch( pic );
 
 	float t = TexelX * radius;
-	return ferricFetch( pic ).rgb * 0.40
-	     + ( ferricFetch( pic + vec2( t, 0.0 ) ).rgb + ferricFetch( pic - vec2( t, 0.0 ) ).rgb ) * 0.24
-	     + ( ferricFetch( pic + vec2( 2.0 * t, 0.0 ) ).rgb + ferricFetch( pic - vec2( 2.0 * t, 0.0 ) ).rgb ) * 0.06;
+	return ferricFetch( pic ) * 0.40
+	     + ( ferricFetch( pic + vec2( t, 0.0 ) ) + ferricFetch( pic - vec2( t, 0.0 ) ) ) * 0.24
+	     + ( ferricFetch( pic + vec2( 2.0 * t, 0.0 ) ) + ferricFetch( pic - vec2( 2.0 * t, 0.0 ) ) ) * 0.06;
 }
 
 float ferricHash2( int a, int b )
@@ -390,12 +395,22 @@ void main()
 		src.y += 1.0 / lines;
 	}
 
-	float alpha = ferricFetch( src ).a;
-	vec3 c = ferricWear( src, HeadWear * 4.0 );
+	vec4 worn = ferricWear( src, HeadWear * 4.0 );
+	vec3 c = worn.rgb;
+	float alpha = worn.a;
 
 	// Hiss. Indexed along the SCAN -- one dimension, the tape's -- so it comes
 	// out smeared horizontally and independent line to line. That is why video
 	// noise looks like horizontal grain and film grain does not.
+	//
+	// ☠️ Scaled by alpha, because \`c\` is PREMULTIPLIED -- an FFGL host hands an
+	// effect premultiplied input and reads its output the same way. Grain added
+	// at full strength is grain on the straight colour times 1/alpha, and where
+	// alpha is 0 it is light the host composites over whatever is underneath:
+	// a keyed clip's transparent areas came out hissing. Scaled, it is the same
+	// grain on the straight colour at any coverage, and nothing at all where
+	// there is no picture. Alpha is exactly 1.0 on an opaque clip, so this is a
+	// multiply by one there. \`--transparent\` holds it.
 	//
 	// ☠️ The index is built from the picture plus a phase wrapped on the CPU,
 	// never from absolute tape time. At 1920 pixels a line and a hundred lines a
@@ -405,18 +420,24 @@ void main()
 	// through phaseAt().
 	float scanPx = floor( pic.y * lines ) * PixelsPerLine + pic.x * PixelsPerLine;
 	float n = ferricValueNoise( scanPx / max( 0.5, HissWidth ) + HissPhase );
-	c += vec3( n * HissAmp );
+	float hissAmp = HissAmp * alpha;
+	c += vec3( n * hissAmp );
 
 	// Dropouts: a run of a line losing contact with the head. Hashed per line
 	// per block so a dropout is a streak rather than a speckle, and tapered at
 	// both ends because oxide does not leave in a straight edge.
+	//
+	// The streak is near-white STRAIGHT colour, so premultiplied it is that
+	// times alpha -- the hiss's reason again. A dropout loses the picture, not
+	// the matte: a white streak across a transparent area is a streak of light
+	// the clip never had.
 	if( DropoutP > 0.0 )
 	{
 		float pos = pic.x * DropBlocks + DropPhase;
 		float h = ferricHash2( int( floor( pic.y * lines ) ), int( floor( pos ) ) );
 		float f = fract( pos );
 		float taper = smoothstep( 0.0, 0.15, f ) * smoothstep( 1.0, 0.85, f );
-		c = mix( c, vec3( 0.88 ), step( h, DropoutP ) * taper );
+		c = mix( c, vec3( 0.88 * alpha ), step( h, DropoutP ) * taper );
 	}
 
 	fragColor = vec4( c, alpha );

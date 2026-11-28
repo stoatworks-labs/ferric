@@ -22,8 +22,10 @@
         --denoise         noise reduction actually reduces noise
         --drive           the reaction arithmetic, including the bar recovery
         --clock           milliseconds and seconds hosts produce the same picture
+        --repeat          an instant drawn three times leaves the plugin where one draw does
         --presets         every factory preset is distinct and non-degenerate
         --cpu             the CPU mirror the OpenFX build renders with, against the GPU
+        --transparent     hiss, dropouts and head wear put no colour where alpha is 0
         --bench           frame cost at 1080p and 4K, GPU and CPU
         --pipe            raw RGBA frames in on stdin, out on stdout
         --script PATH     a `frame Parameter Name value` cue sheet for --pipe
@@ -81,6 +83,19 @@
     sends milliseconds; this harness sends seconds; the FFGL header says
     nothing. Nothing else here would notice a plugin that runs a thousand times
     fast in the only host that matters.
+
+    `--repeat` is the host behaviour every other check here hides. Resolume
+    draws each instant several times -- preview, output, thumbnails -- with
+    SetTime repeating the same time, so a filter that steps per call rather
+    than per elapsed second runs fast there and only there. The audio release
+    did exactly that, and a harness drawing each frame once saw it perfectly.
+    Its frames are uneven on purpose, so a release timed a frame late fails
+    too.
+
+    `--transparent` is the other half of an FFGL host's contract: the input is
+    premultiplied and so is the output, so colour where alpha is 0 is light the
+    host adds over the layer beneath. Every other card here is opaque, which is
+    the one case where getting this wrong cannot show.
 
     `--presets` catches the degenerate ones -- a preset that renders black, or
     that is identical to another, or that does nothing at all.
@@ -1856,6 +1871,166 @@ bool checkClock()
 	return true;
 }
 
+/**
+    The same instant drawn three times leaves the plugin where drawing it once
+    does.
+
+    Resolume draws each instant more than once -- its preview, its output, its
+    thumbnails -- with SetTime repeating the same time and the spectrum
+    unchanged between, so anything that steps per CALL rather than per unit of
+    elapsed time runs fast there and nowhere else. Every other check here draws
+    each frame once, which is exactly the host that cannot see it.
+
+    Two plugins, the same clock, the same spectrum: loud for five frames, then
+    silence. One is drawn once per frame and one three times, and the audio
+    envelope's fall must agree frame by frame, and so must the picture -- with
+    every reactive depth up, Sync locked and dropouts on, so the envelope, the
+    beat and the hiss and dropout phases all reach it.
+
+    The frames are deliberately uneven -- a host dropping every other one -- and
+    the drawn-once envelope is held to the release's own exponential over the
+    elapsed time. At an even rate a release timed off the PREVIOUS frame's delta
+    is indistinguishable from the right one; at an uneven rate it is not.
+    The envelope must also still be falling two frames into the silence, not
+    gone, or agreeing at zero would prove nothing.
+*/
+bool checkRepeat()
+{
+	constexpr int kW = 320;
+	constexpr int kH = 180;
+
+	//The release time constant Ferric.cpp's updateAudio uses. Stated here
+	//rather than read from the plugin, because the check is that the fall
+	//follows the clock at this rate.
+	constexpr double kRelease = 0.15;
+
+	const std::vector< unsigned char > scene = buildScene( kW, kH, scenePixel );
+	const GLuint input                       = uploadScene( scene, kW, kH );
+
+	Driver once, thrice;
+	for( Driver* d : { &once, &thrice } )
+	{
+		set( d->plugin, Ferric::PT_SYNC, static_cast< float >( drive::kSyncLocked ) );
+		set( d->plugin, Ferric::PT_BEAT_DEPTH, 1.0f );
+		set( d->plugin, Ferric::PT_LEVEL_DEPTH, 1.0f );
+		set( d->plugin, Ferric::PT_BAND_DEPTH, 1.0f );
+		set( d->plugin, Ferric::PT_NR_TYPE, 2.0f );
+		set( d->plugin, Ferric::PT_DROPOUTS, 0.3f );
+		d->plugin.SetClockScaleForTest( 1.0 );//seconds, said out loud
+	}
+
+	Target targetOnce   = makeTarget( kW, kH );
+	Target targetThrice = makeTarget( kW, kH );
+
+	constexpr int kFrames = 20;
+	constexpr int kLoud   = 5;
+
+	double seconds   = 0.0;
+	double fallStart = 0.0;//the last loud frame's time
+	float worstPair  = 0.0f;
+	float worstClock = 0.0f;
+	float twoInOnce = 0.0f, twoInThrice = 0.0f;
+	double twoInExpected = 0.0;
+	bool ok              = true;
+
+	for( int frame = 0; frame < kFrames && ok; ++frame )
+	{
+		//60 fps and 20 fps alternately.
+		if( frame > 0 )
+			seconds += ( frame % 2 == 1 ) ? 1.0 / 60.0 : 1.0 / 20.0;
+
+		const float level = frame < kLoud ? 1.0f : 0.0f;
+		if( frame == kLoud - 1 )
+			fallStart = seconds;
+
+		const double bars = seconds / 2.0;//120 bpm
+		const float barPhase = static_cast< float >( bars - std::floor( bars ) );
+
+		for( Driver* d : { &once, &thrice } )
+		{
+			injectSpectrum( d->plugin, std::vector< float >( drive::kAudioBins, level ) );
+			d->plugin.SetBeatInfo( 120.0f, barPhase );
+		}
+
+		once.plugin.SetTime( seconds );
+		ok = once.render( targetOnce, input, kW, kH );
+
+		for( int draw = 0; draw < 3 && ok; ++draw )
+		{
+			thrice.plugin.SetTime( seconds );
+			ok = thrice.render( targetThrice, input, kW, kH );
+		}
+
+		const float a = once.plugin.lastDrive().level;
+		const float b = thrice.plugin.lastDrive().level;
+		worstPair     = std::max( worstPair, std::fabs( a - b ) );
+
+		//Every bin is equal, so the level IS each bin's envelope: 1 until the
+		//silence, then the release's exponential over the time since the last
+		//loud frame.
+		const double expected = frame < kLoud ? 1.0 : std::exp( -( seconds - fallStart ) / kRelease );
+		worstClock            = std::max( worstClock, static_cast< float >( std::fabs( a - expected ) ) );
+
+		if( frame == kLoud + 1 )
+		{
+			twoInOnce     = a;
+			twoInThrice   = b;
+			twoInExpected = expected;
+		}
+	}
+
+	if( !ok )
+	{
+		std::printf( "FAIL  the plugin would not render\n" );
+		releaseTarget( targetOnce );
+		releaseTarget( targetThrice );
+		glDeleteTextures( 1, &input );
+		return false;
+	}
+
+	const std::vector< unsigned char > pixelsOnce   = readBytes( targetOnce );
+	const std::vector< unsigned char > pixelsThrice = readBytes( targetThrice );
+	releaseTarget( targetOnce );
+	releaseTarget( targetThrice );
+	glDeleteTextures( 1, &input );
+
+	double mean = 0.0;
+	int worstPixel = 0;
+	compareBytes( pixelsOnce, pixelsThrice, &mean, &worstPixel );
+
+	std::printf( "  envelope two frames into the silence: %.4f drawn once, %.4f drawn three times, %.4f expected\n",
+	             twoInOnce, twoInThrice, twoInExpected );
+	std::printf( "  over %d frames: once vs thrice worst %.6f; once vs the clock worst %.6f;"
+	             " final picture worst %d/255\n",
+	             kFrames, worstPair, worstClock, worstPixel );
+
+	bool pass = true;
+	if( worstPair > 1e-5f )
+	{
+		std::printf( "FAIL  drawing each frame three times changed the audio envelope\n" );
+		pass = false;
+	}
+	if( worstClock > 1e-4f )
+	{
+		std::printf( "FAIL  the envelope's fall does not follow the elapsed time\n" );
+		pass = false;
+	}
+	if( twoInOnce < 0.05f )
+	{
+		std::printf( "FAIL  the envelope is gone two frames into the silence -- nothing was tested\n" );
+		pass = false;
+	}
+	if( worstPixel > 0 )
+	{
+		std::printf( "FAIL  drawing each frame three times changed the picture\n" );
+		pass = false;
+	}
+
+	if( pass )
+		std::printf( "PASS  repeat\n" );
+	return pass;
+}
+
 /// Every factory preset renders, differs from the defaults, and differs from
 /// every other one.
 bool checkPresets()
@@ -2141,6 +2316,216 @@ bool checkCpu()
 	if( ok )
 		std::printf( "PASS  cpu  (%zu cases within %d/255 worst and %.1f%% of pixels over 1/255; control fails)\n",
 		             cases.size(), kWorstTolerance, kOverOneTolerance * 100.0 );
+	return ok;
+}
+
+/// A card with a matte, for `--transparent`. Frame coordinates, y down, STRAIGHT
+/// colour -- buildScene premultiplies it, as a host would have.
+///
+///   - Top third: fully transparent, but for a block of the test card in the
+///     middle, so the matte has hard edges along the scan for head wear to
+///     smear colour across.
+///   - Middle third: a flat grey at half coverage.
+///   - Bottom third: the same grey, opaque -- the reference the middle third's
+///     hiss is measured against.
+Rgba mattePixel( float x, float y )
+{
+	if( y < 1.0f / 3.0f )
+	{
+		if( x > 0.35f && x < 0.65f )
+			return scenePixel( x, 0.25f + 0.5f * y );
+		return { 0.0f, 0.0f, 0.0f, 0.0f };
+	}
+
+	if( y < 2.0f / 3.0f )
+		return { 0.45f, 0.45f, 0.45f, 0.5f };
+
+	return { 0.45f, 0.45f, 0.45f, 1.0f };
+}
+
+/**
+    A transparent pixel stays transparent.
+
+    An FFGL effect's input is PREMULTIPLIED and its output is read as
+    premultiplied, so colour in a pixel with no coverage is not invisible: the
+    host composites it as added light. The tape pass adds hiss and white
+    dropout streaks to the colour, and head wear smears the colour along the
+    scan -- and if any of that ignores alpha, a clip with a matte comes out with
+    grain and white streaks glowing in its transparent areas and a halo off
+    its edges, while every opaque card in this harness looks right.
+
+    Two measurements, on the matte card above:
+
+      1. Hiss, dropouts and head wear all at work with the transport moving:
+         every output pixel with alpha 0 must have no colour (one code value of
+         slack, for a matte edge whose blurred alpha rounds to 0 just ahead of
+         its colour). GPU, and the OpenFX build's CPU passes, which must also
+         still agree with each other on a matte.
+      2. Hiss alone on a still transport: at half coverage the grain must be
+         half as strong, in premultiplied terms, as on the opaque grey. That is
+         the same grain on the straight colour -- what tape hiss on a half-
+         transparent layer has to mean. Clearing only the fully transparent
+         pixels would pass (1) and fail this.
+
+    The opaque look is unchanged by all of it: every alpha factor is exactly
+    1.0 on an opaque clip. `--cpu`, `--presets` and the rest hold that.
+
+    ⚠️ Noise reduction is off here, and that is a known gap rather than an
+    oversight. The compander works on premultiplied colour, so a hard matte
+    edge is a hard edge to it and the round trip rings a pixel or two out
+    across it: measured at Type B or C, level-matched, about 200 of 51,000
+    transparent pixels light, at most 11/255. A different mechanism from the
+    grain, and fixing it means companding the straight colour.
+*/
+bool checkTransparent()
+{
+	constexpr int kW = 640;
+	constexpr int kH = 360;
+
+	// --cpu's tolerances, for the CPU-against-GPU comparison on the matte.
+	constexpr int kWorstTolerance      = 2;
+	constexpr double kOverOneTolerance = 0.001;
+
+	const std::vector< unsigned char > scene    = buildScene( kW, kH, mattePixel );
+	const std::vector< unsigned char > bottomUp = flipRows( scene, kW, kH );
+	const GLuint input                          = uploadScene( scene, kW, kH );
+
+	struct Leak
+	{
+		int worst    = 0;///< brightest channel in a pixel with alpha 0, of 255
+		size_t lit   = 0;///< pixels with alpha 0 and a channel over 1/255
+		size_t clear = 0;///< pixels with alpha 0
+	};
+
+	const auto leakOf = []( const std::vector< unsigned char >& rgba ) {
+		Leak l;
+		for( size_t i = 0; i + 3 < rgba.size(); i += 4 )
+		{
+			if( rgba[ i + 3 ] != 0 )
+				continue;
+			++l.clear;
+			const int m = std::max( { rgba[ i ], rgba[ i + 1 ], rgba[ i + 2 ] } );
+			l.worst     = std::max( l.worst, m );
+			if( m > 1 )
+				++l.lit;
+		}
+		return l;
+	};
+
+	const auto render = [ & ]( const std::vector< std::pair< Ferric::ParamID, float > >& sets, int frames,
+	                           std::vector< unsigned char >* gpu, std::vector< unsigned char >* cpu ) {
+		Driver driver;
+		for( const auto& s : sets )
+			set( driver.plugin, s.first, s.second );
+
+		Target target = makeTarget( kW, kH );
+		const bool ok = driveFrames( driver, target, input, kW, kH, frames, 0.0, true );
+		if( ok )
+			*gpu = readBytes( target );
+		releaseTarget( target );
+
+		if( ok && cpu != nullptr )
+			*cpu = renderCpu( driver.plugin, bottomUp, kW, kH, static_cast< double >( frames - 1 ) / 60.0 );
+		return ok;
+	};
+
+	bool ok = true;
+
+	//------------------------------------------------------------------
+	// 1. No colour where there is no coverage.
+	//------------------------------------------------------------------
+	{
+		std::vector< unsigned char > gpu, cpu;
+		if( !render( { { Ferric::PT_HISS, 1.0f }, { Ferric::PT_DROPOUTS, 0.6f }, { Ferric::PT_HEAD_WEAR, 1.0f } },
+		             30, &gpu, &cpu ) )
+		{
+			std::printf( "FAIL  the plugin would not render\n" );
+			glDeleteTextures( 1, &input );
+			return false;
+		}
+
+		const Leak g = leakOf( gpu );
+		const Leak c = leakOf( cpu );
+		std::printf( "  hiss 1, dropouts 0.6, wear 1, moving: %zu transparent pixels;"
+		             " lit GPU %zu (worst %d/255), CPU %zu (worst %d/255)\n",
+		             g.clear, g.lit, g.worst, c.lit, c.worst );
+
+		if( g.clear < static_cast< size_t >( kW * kH / 5 ) )
+		{
+			std::printf( "FAIL  the matte did not survive -- nothing was tested\n" );
+			ok = false;
+		}
+		if( g.worst > 1 || c.worst > 1 )
+		{
+			std::printf( "FAIL  colour in transparent pixels -- the host composites it as added light\n" );
+			ok = false;
+		}
+
+		const CpuDiff d    = diffRgba8( gpu, cpu );
+		const double share = static_cast< double >( d.overOne ) / static_cast< double >( d.pixels );
+		std::printf( "  the same on the CPU passes against the GPU: worst %d/255, %zu over 1/255\n", d.worst,
+		             d.overOne );
+		if( d.worst > kWorstTolerance || share > kOverOneTolerance )
+		{
+			std::printf( "FAIL  the CPU mirror and the GPU disagree on a matte\n" );
+			ok = false;
+		}
+	}
+
+	//------------------------------------------------------------------
+	// 2. The grain at half coverage is half the grain, premultiplied.
+	//------------------------------------------------------------------
+	{
+		std::vector< unsigned char > gpu;
+		if( !render( { { Ferric::PT_AMOUNT, 0.0f }, { Ferric::PT_HEAD_WEAR, 0.0f }, { Ferric::PT_HISS, 1.0f } }, 3,
+		             &gpu, nullptr ) )
+		{
+			std::printf( "FAIL  the plugin would not render\n" );
+			glDeleteTextures( 1, &input );
+			return false;
+		}
+
+		const std::vector< unsigned char > top = flipRows( gpu, kW, kH );
+
+		//The spread of the red channel over a band's rows, a few rows in from
+		//its edges.
+		const auto spread = [ & ]( int y0, int y1 ) {
+			double sum = 0.0, sq = 0.0;
+			size_t n   = 0;
+			for( int y = y0; y < y1; ++y )
+				for( int x = 0; x < kW; ++x )
+				{
+					const double v = top[ ( static_cast< size_t >( y ) * kW + x ) * 4 ];
+					sum += v;
+					sq += v * v;
+					++n;
+				}
+			const double mean = sum / static_cast< double >( n );
+			return std::sqrt( std::max( 0.0, sq / static_cast< double >( n ) - mean * mean ) );
+		};
+
+		const double half   = spread( kH / 3 + 8, 2 * kH / 3 - 8 );
+		const double opaque = spread( 2 * kH / 3 + 8, kH - 8 );
+		const double ratio  = opaque > 0.0 ? half / opaque : 0.0;
+		std::printf( "  hiss spread at half coverage %.2f/255, opaque %.2f/255: ratio %.3f (coverage 0.502)\n", half,
+		             opaque, ratio );
+
+		if( opaque < 2.0 )
+		{
+			std::printf( "FAIL  no measurable hiss on the opaque grey -- nothing was tested\n" );
+			ok = false;
+		}
+		else if( ratio < 0.4 || ratio > 0.6 )
+		{
+			std::printf( "FAIL  the hiss does not scale with coverage\n" );
+			ok = false;
+		}
+	}
+
+	glDeleteTextures( 1, &input );
+
+	if( ok )
+		std::printf( "PASS  transparent\n" );
 	return ok;
 }
 
@@ -2860,10 +3245,14 @@ int main( int argc, char** argv )
 			ok = checkDrive();
 		else if( check == "clock" )
 			ok = checkClock();
+		else if( check == "repeat" )
+			ok = checkRepeat();
 		else if( check == "presets" )
 			ok = checkPresets();
 		else if( check == "cpu" )
 			ok = checkCpu();
+		else if( check == "transparent" )
+			ok = checkTransparent();
 		else if( check == "echo" )
 			ok = checkPresetEcho();
 		else if( check == "bench" )

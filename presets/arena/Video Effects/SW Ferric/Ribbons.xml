@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Ribbons" uniqueId="FR01" className="SW Ferric">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Ferric" type="DryWetEffect" uniqueTypeId="FR01" uniqueId="8244961360029" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Ferric" type="FFGLEffect" uniqueTypeId="FR01" uniqueId="5777990887382" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamChoice name="Machine" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Wow" T="DOUBLE" default="0.30000001192092896" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Wow Rate" T="DOUBLE" default="0.5" value="0.55">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Flutter" T="DOUBLE" default="0.44999998807907104" value="0.8">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Flutter Rate" T="DOUBLE" default="0.44999998807907104" value="0.62">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Scrape" T="DOUBLE" default="0.11999999731779099" value="0.35">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Drift" T="DOUBLE" default="0.11999999731779099" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Tape Speed" T="DOUBLE" default="0.36000001430511475" value="0.12">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Amount" T="DOUBLE" default="0.18000000715255737" value="0.55">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Vertical" T="DOUBLE" default="0.20000000298023224" value="0.2">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Hiss" T="DOUBLE" default="0.25" value="0.3">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Dropouts" T="DOUBLE" default="0" value="0.15">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Head Wear" T="DOUBLE" default="0.20000000298023224" value="0.2">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="NR Type" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamChoice name="NR Mode" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Mistracking" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="NR Strength" T="DOUBLE" default="1" value="1">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Sync" T="FLOAT" default="0" value="0" storeChoices="0"/>
+        <ParamRange name="Beat Depth" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Level Depth" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Band Depth" T="DOUBLE" default="0" value="0">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Preset" T="FLOAT" default="0" value="7" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="FR01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

@@ -1,0 +1,45 @@
+{
+  "both": [
+    {
+      "name": "Level Wow",
+      "params": {
+        "Machine": "Cassette",
+        "Wow": 0.4,
+        "Wow Rate": 0.5,
+        "Flutter": 0.3,
+        "Flutter Rate": 0.45,
+        "Scrape": 0.12,
+        "Drift": 0.15,
+        "Tape Speed": 0.45,
+        "Amount": 0.25,
+        "Vertical": 0.2,
+        "Hiss": 0.3,
+        "Dropouts": 0.05,
+        "Head Wear": 0.25,
+        "Level Depth": 0.8
+      }
+    },
+    {
+      "name": "Kick Slip",
+      "params": {
+        "Machine": "Failing",
+        "Wow": 0.25,
+        "Wow Rate": 0.5,
+        "Flutter": 0.25,
+        "Flutter Rate": 0.45,
+        "Scrape": 0.15,
+        "Drift": 0.15,
+        "Tape Speed": 0.5,
+        "Amount": 0.3,
+        "Vertical": 0.3,
+        "Hiss": 0.25,
+        "Dropouts": 0.1,
+        "Head Wear": 0.2,
+        "NR Type": "Type B",
+        "Sync": "Locked",
+        "Beat Depth": 1.0,
+        "Band Depth": 0.6
+      }
+    }
+  ]
+}

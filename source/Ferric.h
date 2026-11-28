@@ -215,8 +215,13 @@ private:
 	bool compileShaders();
 
 	/// Fold the host's spectrum buffer into `audioLevel` through an attack and
-	/// release filter.
-	void updateAudio();
+	/// release filter, stepped by how far `now` -- this frame's time, in seconds
+	/// -- is past the last frame it saw.
+	///
+	/// Handed the time rather than reading `lastHostTime`, because that member
+	/// is the PREVIOUS frame's until ProcessOpenGL has finished with it, and a
+	/// release timed off it runs a frame behind the clock.
+	void updateAudio( double now );
 
 	/// Recompute the weighted figure only when the transport it describes has
 	/// actually changed. It is eight thousand evaluations of the error signal;

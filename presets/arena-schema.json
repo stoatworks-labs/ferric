@@ -1,0 +1,305 @@
+{
+  "SW Ferric": {
+    "uid": "FR01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Machine",
+        "type": "choice",
+        "options": [
+          "Cassette",
+          "Reel to Reel",
+          "Video Head",
+          "Failing"
+        ],
+        "default": "Cassette",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Wow",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Wow Rate",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Flutter",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.44999998807907104
+      },
+      {
+        "name": "Flutter Rate",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.44999998807907104
+      },
+      {
+        "name": "Scrape",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.11999999731779099
+      },
+      {
+        "name": "Drift",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.11999999731779099
+      },
+      {
+        "name": "Tape Speed",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.36000001430511475
+      },
+      {
+        "name": "Amount",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.18000000715255737
+      },
+      {
+        "name": "Vertical",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "Hiss",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Dropouts",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Head Wear",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.20000000298023224
+      },
+      {
+        "name": "NR Type",
+        "type": "choice",
+        "options": [
+          "Off",
+          "Type B",
+          "Type C"
+        ],
+        "default": "Off",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "NR Mode",
+        "type": "choice",
+        "options": [
+          "Encode + Decode",
+          "Decode Only",
+          "Encode Only"
+        ],
+        "default": "Encode + Decode",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Mistracking",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "NR Strength",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Audio",
+        "type": "choice",
+        "options": [
+          "Local",
+          "Composition",
+          "External"
+        ],
+        "default": "Composition",
+        "values": [
+          2.0,
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Sync",
+        "type": "choice",
+        "options": [
+          "Free",
+          "Locked"
+        ],
+        "default": "Free",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Beat Depth",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Beat Decay",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.44999998807907104
+      },
+      {
+        "name": "Division",
+        "type": "choice",
+        "options": [
+          "1/4 Beat",
+          "1/2 Beat",
+          "Beat",
+          "2 Beats",
+          "Bar",
+          "2 Bars"
+        ],
+        "default": "Beat",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ],
+        "default_value": 2.0
+      },
+      {
+        "name": "Level Depth",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Band Depth",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Route",
+        "type": "choice",
+        "options": [
+          "Natural",
+          "Inverted",
+          "Bass Only",
+          "Treble Only"
+        ],
+        "default": "Natural",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Show Trace",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      },
+      {
+        "name": "Preset",
+        "type": "choice",
+        "options": [
+          "Custom",
+          "Clean Deck",
+          "Compact Cassette",
+          "Chewed Tape",
+          "Undecoded",
+          "Wrong Deck",
+          "Head Clog",
+          "Ribbons",
+          "Beat Slip",
+          "Breathing"
+        ],
+        "default": "Custom",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0,
+          9.0
+        ],
+        "default_value": 0.0
+      }
+    ]
+  }
+}

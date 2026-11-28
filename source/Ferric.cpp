@@ -1,4 +1,5 @@
 #include "Ferric.h"
+#include "ArenaPresets.h"
 
 //The SDK's umbrella FFGLSDK.h pulls in every other scoped binding but leaves
 //this one out (SDK b1afaf9), so it has to be reached for by hand.
@@ -221,6 +222,10 @@ Ferric::Ferric()
 	FFGLLog::LogToHost( "Created Ferric effect" );
 
 	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &ferric::diag::info );
 }
 
 controls::HostValues Ferric::hostValues() const
@@ -413,7 +418,7 @@ FFResult Ferric::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	const double now = ( raw >= 0.0 && clockScale != 0.0 ) ? raw * clockScale
 	                                                       : wallNow - wallStart;
 
-	updateAudio();
+	updateAudio( now );
 
 	//---------------------------------------------------------------------
 	// What the music is doing. All of it decided in Drive.cpp, on the CPU: the
@@ -662,25 +667,36 @@ FFResult Ferric::SetTime( double time )
 	return FF_SUCCESS;
 }
 
-void Ferric::updateAudio()
+void Ferric::updateAudio( double now )
 {
 	const ParamInfo* info = FindParamInfo( PT_AUDIO );
 	if( info == nullptr )
 		return;
 
 	// Frame delta for the release filter, off the same clock everything else
-	// runs on -- lastHostTime is already normalised to seconds, so the
-	// milliseconds question is settled before it gets here. First frame, or a
-	// clock that has not moved, snaps instead.
-	const double now = lastHostTime;
-	const double dt  = ( audioClock >= 0.0 && now > audioClock ) ? now - audioClock : 0.0;
+	// runs on -- `now` is this frame's time, already normalised to seconds, so
+	// the milliseconds question is settled before it gets here. It is never
+	// negative (a host time is only used when it is not, and the wall clock
+	// starts at zero), so a negative audioClock means no frame yet.
+	const bool first = audioClock < 0.0;
+	const double dt  = ( !first && now > audioClock ) ? now - audioClock : 0.0;
 	audioClock       = now;
 
 	// Fast up, slow down. A beat that arrives a frame late reads as broken,
 	// while one that takes ~150 ms to die away reads as intended -- and for a
 	// transport lurch in particular the asymmetry is what makes it a slip rather
 	// than a flicker.
-	const float release = dt > 0.0 ? 1.0f - std::exp( static_cast< float >( -dt / 0.15 ) ) : 1.0f;
+	//
+	// ☠️ No time passed means NO release, not a whole one. Only the very first
+	// frame takes the level outright. After that a zero step is Resolume
+	// drawing the same instant again -- for its preview, its output and its
+	// thumbnails, with SetTime repeating the same time -- and a full release
+	// there dropped every falling level straight to the spectrum on the second
+	// draw of every frame: the 150 ms of fall never happened in Resolume at
+	// all, while a harness drawing each frame once saw it perfectly. A clock
+	// that steps backwards (a loop, a scrub) is the same: no release, and the
+	// next frame measures from where it landed. `--repeat` holds this.
+	const float release = first ? 1.0f : 1.0f - std::exp( static_cast< float >( -dt / 0.15 ) );
 
 	const size_t bins = std::min( info->elements.size(), audioLevel.size() );
 	for( size_t i = 0; i < bins; ++i )

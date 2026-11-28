@@ -206,23 +206,31 @@ inline void fetch( const Plane& tape, float picX, float picY, float out[ 4 ] )
 	tape.sample( clampf( picX, 0.0f, 1.0f ), clampf( 1.0f - picY, 0.0f, 1.0f ), out );
 }
 
-inline Vec3 fetchRgb( const Plane& tape, float picX, float picY )
+/// Head wear: five taps along the scan, on all four channels -- the colour is
+/// premultiplied, so a blur that leaves the alpha behind smears colour out past
+/// the matte. The colour goes through the same Vec3 expression as before and
+/// the alpha through the same weights, written as the same sum, so an opaque
+/// clip's alpha comes out exactly 1.0 and its colour exactly as it was.
+Vec3 wear( const Plane& tape, float picX, float picY, float radius, float texelX, float* alpha )
 {
-	float p[ 4 ];
-	fetch( tape, picX, picY, p );
-	return { p[ 0 ], p[ 1 ], p[ 2 ] };
-}
+	float c0[ 4 ];
+	fetch( tape, picX, picY, c0 );
 
-/// Head wear: five taps along the scan.
-Vec3 wear( const Plane& tape, float picX, float picY, float radius, float texelX )
-{
 	if( radius <= 0.0f )
-		return fetchRgb( tape, picX, picY );
+	{
+		*alpha = c0[ 3 ];
+		return rgbOf( c0 );
+	}
 
 	const float t = texelX * radius;
-	return fetchRgb( tape, picX, picY ) * 0.40f
-	       + ( fetchRgb( tape, picX + t, picY ) + fetchRgb( tape, picX - t, picY ) ) * 0.24f
-	       + ( fetchRgb( tape, picX + 2.0f * t, picY ) + fetchRgb( tape, picX - 2.0f * t, picY ) ) * 0.06f;
+	float r1[ 4 ], l1[ 4 ], r2[ 4 ], l2[ 4 ];
+	fetch( tape, picX + t, picY, r1 );
+	fetch( tape, picX - t, picY, l1 );
+	fetch( tape, picX + 2.0f * t, picY, r2 );
+	fetch( tape, picX - 2.0f * t, picY, l2 );
+
+	*alpha = c0[ 3 ] * 0.40f + ( r1[ 3 ] + l1[ 3 ] ) * 0.24f + ( r2[ 3 ] + l2[ 3 ] ) * 0.06f;
+	return rgbOf( c0 ) * 0.40f + ( rgbOf( r1 ) + rgbOf( l1 ) ) * 0.24f + ( rgbOf( r2 ) + rgbOf( l2 ) ) * 0.06f;
 }
 
 inline float hash2( int a, int b )
@@ -473,16 +481,16 @@ void tapeRows( const Frame& f, const float* encoded, float* taped, int y0, int y
 				srcY += 1.0f / lines;
 			}
 
-			float at[ 4 ];
-			fetch( tape, srcX, srcY, at );
-			const float alpha = at[ 3 ];
-			Vec3 c            = wear( tape, srcX, srcY, medium.headWear * 4.0f, texelX );
+			float alpha = 0.0f;
+			Vec3 c      = wear( tape, srcX, srcY, medium.headWear * 4.0f, texelX, &alpha );
 
 			// Hiss, indexed along the scan from the picture plus a phase
-			// wrapped on the CPU -- never from absolute tape time.
-			const float scanPx = std::floor( picY * lines ) * pixelsPerLine + picX * pixelsPerLine;
-			const float n      = transport::valueNoise( scanPx / hissWidth + f.hissPhase );
-			c                  = c + Vec3 { n * medium.hiss, n * medium.hiss, n * medium.hiss };
+			// wrapped on the CPU -- never from absolute tape time. Scaled by
+			// alpha, because the colour is premultiplied: see the shader.
+			const float scanPx  = std::floor( picY * lines ) * pixelsPerLine + picX * pixelsPerLine;
+			const float n       = transport::valueNoise( scanPx / hissWidth + f.hissPhase );
+			const float hissAmp = medium.hiss * alpha;
+			c                   = c + Vec3 { n * hissAmp, n * hissAmp, n * hissAmp };
 
 			if( medium.dropouts > 0.0f )
 			{
@@ -491,7 +499,8 @@ void tapeRows( const Frame& f, const float* encoded, float* taped, int y0, int y
 				                           static_cast< int >( std::floor( pos ) ) );
 				const float frac  = fractf( pos );
 				const float taper = smoothstepf( 0.0f, 0.15f, frac ) * smoothstepf( 1.0f, 0.85f, frac );
-				c                 = mix3( c, Vec3 { 0.88f, 0.88f, 0.88f }, stepf( h, medium.dropouts ) * taper );
+				const float white = 0.88f * alpha;// straight near-white, premultiplied
+				c                 = mix3( c, Vec3 { white, white, white }, stepf( h, medium.dropouts ) * taper );
 			}
 
 			float* out = pixelAt( taped, f.width, x, y );
