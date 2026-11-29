@@ -3,7 +3,11 @@
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
 > (Anthropic), directed and reviewed by a human author. It's been run in
 > Resolume Arena 7.27.1 on macOS and on Windows (see [Status](#status) for
-> what that does and doesn't cover). The OpenFX build, new in v0.2.0,
+> what that does and doesn't cover). As of v0.2.1 it has also been loaded in
+> Arena 7.29 on macOS, where every preset in Resolume's own menu is listed and
+> recalls exactly the values it should; that check sets values and reads them
+> back rather than looking at the picture. v0.2.1 on Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 34 controls as they should be, draws, and lists all eleven presets, each recalling exactly.
+> The OpenFX build, new in v0.2.0,
 > has been run in DaVinci Resolve Studio 21.1 on macOS as a Fusion tool, where it
 > matches the test host to within one code value; no other OpenFX host has
 > loaded it.
@@ -130,6 +134,12 @@ so the noise reduction breathes with the mix.
 Every reactive depth defaults to zero, so dropped on a layer with nothing routed
 this is an ordinary manual tape emulation and behaves like one.
 
+From v0.2.1 the reaction falls away as it should in Resolume. Level Depth, Band
+Depth and the band half of Beat Depth followed the music up but dropped
+instantly when it got quieter, because Resolume draws each frame several times
+and every draw after the first applied a whole release; the release was also
+timed a frame behind. The fall of about 150 ms now happens.
+
 **Output:** Show Trace, Mix.
 
 ### Tape Speed, and the honest bit
@@ -160,6 +170,19 @@ than of nominal tape speed, because there's no tape speed here to be a percentag
 of. Expect readings an order or two worse than any deck ever shipped. That's
 rather the point of an effect.
 
+### Clips with alpha
+
+From v0.2.1 Ferric adds no light to transparent areas. On a keyed or
+transparent clip, hiss used to show as grain over the clear parts, dropouts drew
+white streaks across them, and Head Wear left a halo outside the edges. The
+grain and the dropouts now scale with the clip's coverage, in Resolume and in
+the OpenFX hosts, and Head Wear softens the matte's edge along the scan with the
+picture. Opaque clips render exactly as before, to the byte.
+
+One thing isn't fixed: with NR Type B or C, the noise reduction rings slightly
+across a hard matte edge, at most 11/255 on about 200 of 51,000 transparent
+pixels in the test.
+
 ## Presets
 
 Clean Deck, Compact Cassette, Chewed Tape, Undecoded, Wrong Deck, Head Clog,
@@ -168,6 +191,26 @@ Ribbons, Beat Slip, Breathing.
 Seven leave every reactive depth at zero, so a preset picked with nothing routed
 still behaves. The two that don't have it in their names, and those two are
 Resolume-only, because the OpenFX build has no audio to react to.
+
+### Presets in Resolume's preset menu
+
+From v0.2.1 Resolume's own preset menu (the dropdown at the top of the effect's
+panel) has eleven: the nine above, which also set the Preset control so the two
+agree, plus two the control doesn't have. Both react to the music, so route
+audio to them:
+
+- **Level Wow**: a cassette whose wow and flutter follow the music's level.
+- **Kick Slip**: a failing deck that slips on the beat, with Type B decoding
+  breathing with the band energy.
+
+There's nothing to install: the first time Arena or Avenue loads Ferric, it
+writes them into `Documents/Resolume Arena/Presets/Video Effects/SW Ferric/`
+(Avenue's own folder in Avenue) before Resolume reads that folder. Loaded
+anywhere but Resolume, it writes nothing. They leave Mix, Show Trace, the Audio
+routing, Beat Decay, Division, Route and Arena's own Opacity alone. Ferric only
+replaces a preset it wrote and you haven't changed: edit one and yours stays,
+delete one and it stays gone. Delete the folder to get them all back, or set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
 
 ## OpenFX — Resolve, Vegas, Nuke, Natron
 
@@ -241,9 +284,11 @@ it.
 
 ## Status
 
-**What's verified, and how.** `tools/verify.sh` runs 36 checks against a clean
+**What's verified, and how.** `tools/verify.sh` runs 40 checks against a clean
 universal build of both plugins (one, the Fusion check below, needs a test host
-with `--quirks` and skips without one); two of them are the browser demo's. They drive the real plugin class through the
+with `--quirks` and skips without one, and one, the Arena preset XML, needs the
+stoatworks-backend checkout and skips without it); two of them are the browser
+demo's and two are Resolume's preset menu. They drive the real plugin class through the
 real FFGL sequence in a headless OpenGL 4.1 core context, the built bundle is
 loaded through `plugMain` the way a host loads it, and the built OpenFX bundle
 is loaded and rendered by `ofxprobe` (resolume-ofx-bridge's test host).
@@ -257,12 +302,15 @@ is loaded and rendered by `ofxprobe` (resolume-ofx-bridge's test host).
 | `--scan` | the compander moves vertical detail by 9.996 rms and horizontal detail by 0.000 |
 | `--nr` | the GLSL gain law matches the C++ to 2e-7 |
 | `--clock` | a milliseconds host and a seconds host render identical frames |
+| `--repeat` | every frame drawn three times at the same time, as Resolume draws it, gives the same audio envelope and the same picture as drawing it once, and the envelope's fall follows the ~150 ms release over uneven frames (on the old code the two envelopes were 0.7165 apart) |
+| `--transparent` | on a card with a matte, hiss, dropouts and head wear leave every transparent pixel without colour, on the GPU and in the OpenFX build's CPU passes, and the hiss at half coverage is half as strong (premultiplied) as on the opaque grey |
 | `--drive`, `--echo` | the reaction arithmetic and the factory-preset logic, with no GPU |
 | `tools/sweep.py` | all 27 controls reach the picture |
 | `--cpu` | the OpenFX build's CPU passes match the GPU to **1/255 worst, with not one pixel more than one code value out**, across 14 cases — and a deliberately detuned control misses by 222/255 |
 | `tools/ofxcheck.py` | the built OpenFX bundle, loaded by `ofxprobe`, matches the FFGL plugin from the same input to **1/255 worst, no pixel past one code value** — 13 cases on the stock probe (its ramp, frame 0) and 14 on an extended build of it (the test card up to ten seconds into the clock, 8-bit and float), every OpenFX preset included. Controls miss by 222–251/255 |
 | OpenFX bundle | universal, exports `OfxGetPlugin`, plist names its own binary, ad-hoc signs |
 | Fusion (`--quirks fusion`) | under a test host that reports no frame rate at all — stricter than Resolve's Fusion page, which reports one on the effect though not on its clips — the plugin renders, and byte-identically to a host reporting 24 fps, in 9 configurations. The build before the fix fails there exactly as it did in Resolve |
+| Arena presets | Resolume's preset menu still matches the Preset control (`tools/arena_presets_table.py --check`), and the compiled-in XML matches that (the preset kit's `build . --check`) |
 
 Render cost is 0.34 ms/frame at 1080p and 0.70 ms at 4K, with Type C and dropouts
 running, on Apple Silicon. The OpenFX build's CPU render of the same settings is
@@ -325,6 +373,13 @@ Two things only a real host could establish:
   manual edit of a covered control released it back to Custom as it should. That's
   the bug that cost this fleet a shipped release, and `--echo` could only
   simulate it.
+
+**v0.2.1 in Arena 7.29 on macOS:** every preset in Resolume's own menu is listed,
+and adding Ferric with each one gives exactly the values it should
+(`arena_presets.py check`, from stoatworks-backend/resolume-presets). That check
+sets values and reads them back; it never looks at the picture. The audio-release
+and transparency fixes are checked in the harness, not in Resolume. v0.2.1 on
+Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 34 controls as they should be, draws, and lists all eleven presets, each recalling exactly.
 
 **What's still NOT verified.** No operator has dragged a slider. Every control
 above was driven over the REST API, so inspector *layout* and feel are unjudged.

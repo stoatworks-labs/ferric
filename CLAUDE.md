@@ -35,10 +35,11 @@ or the clock.
   must STEP (two keys one frame apart), never ramp.
 
 ## Verify
-- **Everything (36 checks, clean universal build, both plugins, and the browser
-  demo's two): `tools/verify.sh`**
+- **Everything (40 checks, clean universal build, both plugins, the browser
+  demo's two and Resolume's preset menu's two): `tools/verify.sh`**
   — the Fusion check needs `FERRIC_OFXPROBE` pointing at a probe with
-  `--quirks fusion`, and skips without one
+  `--quirks fusion`, and skips without one; the Arena preset XML check needs
+  the stoatworks-backend checkout (`ARENA_PRESETS_KIT`), and skips without it
 - The GLSL error signal against `Transport.cpp`: `./build/frtest --tbe`
 - The DIN weighting curve is where this repo claims: `./build/frtest --weighting`
 - The weighted figure responds to the transport: `./build/frtest --wf`
@@ -49,6 +50,10 @@ or the clock.
 - The compander works along the scan and only along it: `./build/frtest --scan`
 - The reaction arithmetic (no GL): `./build/frtest --drive`
 - ms vs seconds hosts: `./build/frtest --clock`
+- An instant drawn three times, as Resolume draws it, is one draw (the audio
+  release above all): `./build/frtest --repeat`
+- Hiss, dropouts and head wear put no colour where alpha is 0, GPU and CPU:
+  `./build/frtest --transparent`
 - Presets distinct and non-degenerate: `./build/frtest --presets`
 - Presets survive the host's own echo (no GL): `./build/frtest --echo`
 - No dead controls: `python3 tools/sweep.py`
@@ -61,6 +66,24 @@ or the clock.
 
 `--drive`, `--weighting`, `--wf` and `--echo` need **no GL context** and are what
 CI runs; everything else renders and runs locally before a tag.
+
+## Presets in Resolume's own menu
+- `source/Presets.h` is the source of truth, plus `presets/arena-extra.json`
+  for the Arena-only ones (Level Wow, Kick Slip).
+- Regenerate `presets/arena.json`: `python3 tools/arena_presets_table.py`
+  (`--check` is what verify.sh runs). `keep` in it is what no preset ever
+  writes: Mix, Show Trace, Audio, Beat Decay, Division, Route, Arena's Opacity.
+- Then write `presets/arena/**.xml`:
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build .`
+  The XML is committed and compiled in (`cmake/ArenaPresets.cmake`). verify.sh's
+  `build . --check` fails on stale XML.
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored:
+  fix them in the backend's `resolume-presets/`, then its `sync.sh`.
+- In the host: `arena_presets.py check` (same kit) adds Ferric with each preset
+  in a running Arena and reads the values back over REST.
+- `STOATWORKS_ARENA_PRESETS=off` stops the plugin writing anything.
+- Resolume's menu is FFGL-only. The OpenFX menu still filters reactive rows out
+  of `Presets.h` and knows nothing of `arena-extra.json`.
 
 ## Notes
 - **The transport and the noise reduction are separate and each has one idea.**
@@ -100,6 +123,17 @@ CI runs; everything else renders and runs locally before a tag.
 - **Resolume sends `SetTime` in MILLISECONDS.** The unit is settled by comparing
   the host's delta against a steady wall clock. `--clock` is the only check that
   would catch getting this wrong.
+- ☠️ **Resolume draws each instant several times** (preview, output,
+  thumbnails) with `SetTime` unchanged. Anything stepped per CALL runs fast
+  there. A zero step in `updateAudio` must release NOTHING; only the very first
+  frame snaps. It is handed this frame's time, not `lastHostTime`, which is the
+  previous frame's until ProcessOpenGL is done. `--repeat`.
+- ☠️ **The input and the output are PREMULTIPLIED.** Colour where alpha is 0 is
+  light the host adds over the layer beneath, so hiss and dropouts scale by
+  alpha and head wear blurs all four channels. Mirrored in `CpuPasses.cpp`.
+  `--transparent`. The compander still works on premultiplied colour and rings
+  across a hard matte edge (≤ 11/255, ~200 of 51,000 transparent pixels):
+  known, not fixed.
 - **Every parameter name must be 16 characters or fewer.** FFGL hands the host a
   16-character buffer and the SDK does not enforce it. `--list` flags them and
   `verify.sh` fails on them.

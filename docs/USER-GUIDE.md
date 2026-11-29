@@ -32,7 +32,9 @@ recognises about the format is the two ends disagreeing.**
 the picture, the same shape the image is being torn by, and the readout is weighted wow and
 flutter as a percentage of a line period.*
 
-> **Before you rely on this:** 34 automated checks pass from a clean universal build. The GLSL
+> **Before you rely on this:** released at **v0.2.1**, which makes the audio reaction fall away
+> smoothly in Resolume, stops Ferric adding light to the transparent parts of a clip, and puts its
+> presets in Resolume's own preset menu. 40 automated checks pass from a clean universal build. The GLSL
 > error signal agrees with an independent C++ implementation to 1.9e-05 over 6400 points, with a
 > control case that must disagree. A neutral Ferric returns the picture **bit-exactly**, the
 > compander moves vertical detail by 9.996 rms and horizontal detail by **0.000**, which is the
@@ -40,7 +42,11 @@ flutter as a percentage of a line period.*
 >
 > **It's been loaded and rendered in Resolume Arena 7.27.1 on both macOS and Windows**, the
 > Windows run on Mesa llvmpipe, a completely different GLSL compiler, which is what makes it worth
-> doing. Both hosts read all 34 parameters correctly and both show the same weighted figure.
+> doing. Both hosts read all 34 parameters correctly and both show the same weighted figure. As
+> of v0.2.1 it has also been loaded in Arena 7.29 on macOS: every preset in Resolume's own menu is
+> listed, and applying each one gives exactly the values it should. That check sets values and
+> reads them back, so it says nothing about how the picture looks there. v0.2.1 on Windows:
+> in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 34 controls as they should be, draws, and lists all eleven presets, each recalling exactly.
 >
 > Still open: **no operator has dragged a slider.** Every control was driven over Resolume's REST
 > API, so the inspector's layout and feel are unjudged. **No NVIDIA or AMD driver has run it.**
@@ -158,6 +164,15 @@ like.
 **Dropouts** are the oxide losing contact with the head: a run of a scanline going bright, tapered
 at both ends. **Head Wear** takes high frequencies off along the scan and widens the hiss with it.
 
+**On a clip with alpha, none of this lights the clear parts.** Before v0.2.1, hiss showed as
+grain over the transparent areas of a keyed clip, dropouts drew white streaks across them, and
+Head Wear left a halo outside the edges. Now the grain and the dropouts scale with the clip's
+coverage, so a half-transparent area gets the same grain on its own colour and a clear one gets
+none, and Head Wear softens the matte's edge along the scan along with the picture. That's the
+same in Resolume and in the OpenFX hosts. An opaque clip renders exactly as it did. The one thing
+left: with the noise reduction on (Type B or C), it rings slightly across a hard matte edge, at
+most 11/255 on a couple of hundred pixels.
+
 ---
 
 ## Noise reduction: the good half
@@ -208,6 +223,12 @@ treble, so both halves of the plugin are doing something at once, and it's the o
 from. Depth is carved out of the setting rather than added on top, so at full Level Depth silence
 renders clean and a loud passage renders what you dialled in.
 
+**It falls away as well as rising.** The reaction follows the music up at once and lets go over
+about 150 ms. Before v0.2.1 that fall never happened in Resolume: Level Depth, Band Depth and the
+band half of Beat Depth dropped the instant the music got quieter, because Resolume draws each
+frame several times and every draw after the first applied a whole release. Now the release only
+moves when time has passed, and it's timed on the frame it belongs to rather than the one before.
+
 ---
 
 ## Presets
@@ -220,6 +241,25 @@ offers the other seven.
 **Head Clog** · **Ribbons** · **Beat Slip** · **Breathing**
 
 Editing any control a preset covers drops the dropdown back to Custom and keeps your edit.
+
+### Presets in Resolume's preset menu
+
+From v0.2.1 Resolume's own preset menu, the dropdown at the top of the effect's panel, has eleven:
+the nine factory presets, which also set the Preset control so the two agree, plus two the control
+doesn't have. Both react to the music, so they need audio routed to Ferric to do anything more
+than a quiet tape.
+
+- **Level Wow**: a cassette whose wow and flutter follow the music's level.
+- **Kick Slip**: a failing deck that slips on the beat, with Type B decoding breathing with the
+  band energy.
+
+There's nothing to install. The first time Arena or Avenue loads Ferric, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Ferric/` (Avenue's own folder in Avenue) before
+Resolume reads that folder, so they're there on the first launch. Loaded anywhere but Resolume, it
+writes nothing. They leave **Mix**, **Show Trace**, the **Audio** routing, **Beat Decay**,
+**Division**, **Route** and Arena's own Opacity alone. Ferric only replaces a preset it wrote and
+you haven't changed: edit one and yours stays, delete one and it stays gone. Delete the whole
+folder to get them all back. Set `STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
 
 ---
 
@@ -248,6 +288,10 @@ effect.
 **It reads as a detail sharpener rather than tape.** Look at a horizontal edge: it should be
 completely untouched while vertical ones move. If both are moving, something's wrong and it's
 worth reporting.
+
+**A keyed clip has a faint fringe just outside its edge.** With NR Type B or C the noise
+reduction rings a pixel or two across a hard matte edge. It's known and small (at most 11/255);
+set NR Type to Off on that layer if it shows.
 
 ---
 

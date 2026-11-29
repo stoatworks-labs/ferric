@@ -205,6 +205,57 @@ space is not square and is not the frame's shape either. The first version
 divided by the frame aspect where it should have multiplied, and produced glyphs
 twenty-one pixels wide and six tall — which looked like a blending bug.
 
+**☠️ No time passed means NO release, not a whole one.** Resolume draws each
+instant more than once (its preview, its output, its thumbnails) with `SetTime`
+repeating the same time and the spectrum unchanged between (measured in Arena
+7.29). Up to 0.2.0 `updateAudio` treated a zero step as "snap": a release of
+1.0. So on the second draw of every frame each falling level dropped straight to
+the spectrum, and the ~150 ms fall that Level Depth, Band Depth and the band half
+of Beat Depth are built on never happened in Resolume at all, while a harness
+drawing each frame once saw it perfectly. Now only the very first frame snaps; a
+zero or backwards step (a repeat, a loop, a scrub) releases nothing, and the
+next frame measures from where it landed. The release was also timed a frame
+late: `updateAudio` read `lastHostTime`, which is the PREVIOUS frame's until
+`ProcessOpenGL` has finished with it, so it is now handed this frame's `now`.
+
+`frtest --repeat` drives two instances on one clock and one spectrum (loud for
+five frames, then silence), one drawn once a frame and one three times, with
+every reactive depth up, Sync locked and dropouts on, and requires the envelope
+and the picture to agree frame by frame. The frames alternate 60 and 20 fps,
+because at an even rate a release timed off the previous frame's delta is
+indistinguishable from the right one, and the drawn-once envelope is held to the
+release's own exponential. The envelope must still be falling two frames into
+the silence, or agreeing at zero would prove nothing. On the old code the two
+envelopes were 0.7165 apart.
+
+**☠️ The picture is PREMULTIPLIED both ways, so light added to the colour is
+light added to the layer beneath.** An FFGL host hands an effect premultiplied
+input and reads its output the same way. The tape pass added hiss and the
+dropouts' near-white straight to `c`, and head wear blurred `rgb` but not alpha:
+on a keyed clip the transparent areas came out hissing, dropouts drew white
+streaks across them, and every edge grew a halo of colour outside the matte and
+a dark fringe inside it. None of it could show on an opaque card, which is all
+the harness had. Now the hiss amplitude and the dropout colour are multiplied by
+alpha, which is the same grain on the straight colour at any coverage and
+nothing where there is no picture, and `ferricWear` blurs all four channels
+(the weights sum to exactly 1.0 in float, so an opaque clip's alpha stays
+exactly 1.0). Every alpha factor is 1.0 on an opaque clip, so opaque output is
+byte-identical. `CpuPasses.cpp` mirrors all three for the OpenFX build.
+
+`frtest --transparent` renders a matte card (a clear top third with a block of
+picture in it, a half-coverage grey band, an opaque grey band) and requires no
+colour above one code value in any pixel with alpha 0, on the GPU and the CPU
+passes alike, and the hiss at half coverage to be half the opaque grain,
+premultiplied. Clearing only the fully transparent pixels would pass the first
+and fail the second. On the old shaders 26,400 transparent pixels were lit.
+
+⚠️ **Noise reduction still rings across a hard matte edge.** The compander works
+on premultiplied colour, so a hard matte edge is a hard edge to it and the round
+trip rings a pixel or two out across it: at Type B or C, level-matched, about
+200 of 51,000 transparent pixels light, at most 11/255. A different mechanism
+from the grain, so `--transparent` runs with NR off. The fix is to compand the
+straight colour, and it has not been done.
+
 ## Tests that were wrong, and what that taught
 
 Worth recording because in both cases the plugin was right and the check was not,
@@ -260,6 +311,63 @@ unrelated application (`frame-ferret`, prefetch entry dated four days earlier)
 was found modal on that desktop, which is what returned 412 to every subsequent
 edit. Recorded as unattributed rather than as either a pass or a fault — if it
 recurs, that is the thing to chase.
+
+## Resolume's own preset menu, from 0.2.1
+
+The effect puts eleven presets in Resolume's own preset menu, the dropdown at the
+top of its panel: the nine rows of `Presets.h`, each also setting the Preset
+control to its own name, plus **Level Wow** and **Kick Slip**, which the Preset
+control does not have. Both are reactive (Level Depth 0.8; Beat Depth 1.0 with
+Sync Locked and Band Depth 0.6 under Type B), so like Beat Slip and Breathing
+they do little with nothing routed.
+
+**How they are made.** Three files, two tools, one direction:
+
+    source/Presets.h  +  presets/arena-extra.json
+            |  tools/arena_presets_table.py
+            v
+    presets/arena.json
+            |  arena_presets.py build .   (stoatworks-backend/resolume-presets)
+            v
+    presets/arena/**.xml   -- committed, compiled in by cmake/ArenaPresets.cmake
+
+`tools/verify.sh` runs `arena_presets_table.py --check` and the kit's
+`build . --check`, so a retune of `Presets.h` that is not carried through fails
+it. Without the backend checkout the XML half is a skip. `source/ArenaPresets.{h,cpp}`
+and `cmake/ArenaPresets.cmake` are vendored from the backend: fix them there and
+re-run its `sync.sh`. The demo's port and the OpenFX menu read `Presets.h` and
+nothing else, so the two extras are Resolume-only by construction.
+
+**What it writes and where.** The first instance in an Arena or Avenue process
+writes the XML into `Documents/Resolume <Edition>/Presets/Video Effects/SW Ferric/`
+before Resolume reads that tree. It does nothing in any other host (the OpenFX
+build does not carry it at all), never deletes, and never overwrites a file it
+did not write: a ledger outside Resolume's folders records what it wrote, so a
+preset the user edited keeps the edit, one the user deleted stays deleted, and
+one nobody touched is updated by a release that changes it.
+`STOATWORKS_ARENA_PRESETS=off` stops it.
+
+**Traps in the table.**
+
+- **The kit writes every control it is not told to keep at its default**, so
+  `keep` is everything the Preset control does not cover: Mix, Show Trace, the
+  Audio routing, Beat Decay, Division, Route, and Arena's own Opacity. Leave
+  one out and every preset resets it.
+- **Choices are written by option NAME**, looked up in `presets/arena-schema.json`
+  (harvested from Arena by the kit), never by position.
+- **An extra that sets a dependent control without its enabler does nothing.**
+  Kick Slip sets Sync to Locked because Beat Depth has no grid to slip on
+  without it.
+- **The installer never removes a preset dropped from the bundle.** After a
+  rename, delete the old XML from Resolume's folder by hand before checking, or
+  Arena lists both.
+
+**What the host has checked.** In Arena 7.29 on macOS, `arena_presets.py check`
+(same kit) added the effect with each preset and read every value back over
+REST: all eleven are listed, and each recalls exactly the values
+`presets/arena.json` asks for. That check sets values and reads them back; it
+never looks at the picture. The release and transparency fixes are proved in
+the harness, not in Resolume. On Windows: in Arena 7.27.1 in a virtual machine with no graphics card, the CI build loads with all 34 controls as they should be, draws, and lists all eleven presets, each recalling exactly.
 
 ## The OpenFX build, and the rules it lives by
 
@@ -426,6 +534,10 @@ already disagree. `crosscheck.sh` builds `printer.cpp` with
 | compander along the scan / across it | 9.996 / 0.000 rms |
 | noise floor, Type B / Type C decode | −4.4 dB / −5.1 dB |
 | Type C's advantage over B, hiss 0.6 → 0.15 | −0.76 dB → −3.51 dB |
+| audio envelope, drawn once vs three times a frame, 20 uneven frames (`--repeat`) | identical; 0.7165 apart on the 0.2.0 code |
+| transparent pixels lit by hiss, dropouts and wear on the matte card (`--transparent`) | 0, GPU and CPU; 26,400 on the 0.2.0 shaders |
+| hiss at half coverage against opaque, premultiplied | half (ratio held to 0.4–0.6) |
+| NR Type B or C ringing across a hard matte edge (known, not fixed) | at most 11/255 on about 200 of 51,000 transparent pixels |
 | 1080p, Type C + dropouts | 0.34 ms/frame |
 | 4K, Type C + dropouts | 0.70 ms/frame |
 | OpenFX CPU passes vs GPU, 14 cases (`--cpu`) | 1/255 worst, 0 pixels over 1/255 |
